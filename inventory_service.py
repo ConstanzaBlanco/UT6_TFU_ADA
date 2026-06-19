@@ -1,18 +1,14 @@
-import sqlite3
 import json
 from event import RabbitMQEvents
+from repositories import InventoryRepository
 
 event = RabbitMQEvents()
+inventory_repository = InventoryRepository()
 
 def reserve_stock(order_id, product,payment_success):
-    conn = sqlite3.connect("inventory.db")
-    cursor = conn.cursor()
+    new_quantity = inventory_repository.reserve_stock(product)
 
-    cursor.execute("SELECT quantity FROM inventory WHERE product = ?", (product,))
-    row = cursor.fetchone()
-
-    if row is None or row[0] <= 0:
-        conn.close()
+    if new_quantity is None:
         print("[INVENTORY] No hay stock disponible")
 
         event.publish("stock_failed", {
@@ -23,16 +19,6 @@ def reserve_stock(order_id, product,payment_success):
 
         print("[INVENTORY] Evento enviado: stock_failed")
         return
-
-    new_quantity = row[0] - 1
-
-    cursor.execute(
-        "UPDATE inventory SET quantity = ? WHERE product = ?",
-        (new_quantity, product)
-    )
-
-    conn.commit()
-    conn.close()
 
     print(f"[INVENTORY] Stock reservado. Stock actual: {new_quantity}")
 
@@ -46,20 +32,7 @@ def reserve_stock(order_id, product,payment_success):
 
 #Reroll
 def restore_stock(order_id, product):
-    conn = sqlite3.connect("inventory.db")
-    cursor = conn.cursor()
-
-    cursor.execute(
-        "UPDATE inventory SET quantity = quantity + 1 WHERE product = ?",
-        (product,)
-    )
-
-    conn.commit()
-
-    cursor.execute("SELECT quantity FROM inventory WHERE product = ?", (product,))
-    quantity = cursor.fetchone()[0]
-
-    conn.close()
+    quantity = inventory_repository.restore_stock(product)
 
     print(f"[INVENTORY] Compensación ejecutada. Stock restaurado: {quantity}")
 
