@@ -1,6 +1,7 @@
 import json
 from event import RabbitMQEvents
 from repositories import PaymentRepository
+from payment_strategies import get_payment_strategy
 
 event = RabbitMQEvents()
 payment_repository = PaymentRepository()
@@ -8,14 +9,9 @@ payment_repository = PaymentRepository()
 
 def process_payment(order_id, product, payment_success):
 
-    if payment_success:
-        status = "APPROVED"
-        event_name = "payment_approved"
-        print("[PAYMENT] Pago aprobado")
-    else:
-        status = "FAILED"
-        event_name = "payment_failed"
-        print("[PAYMENT] Pago fallido intencionalmente")
+    strategy = get_payment_strategy(payment_success)
+    status, event_name, message = strategy.process()
+    print(message)
 
     payment_repository.save(order_id, status)
 
