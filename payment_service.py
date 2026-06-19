@@ -1,12 +1,12 @@
-import sqlite3
 import json
 from event import RabbitMQEvents
-
+from repositories import PaymentRepository
 
 event = RabbitMQEvents()
+payment_repository = PaymentRepository()
+
 
 def process_payment(order_id, product, payment_success):
-    conn = sqlite3.connect("payments.db")
 
     if payment_success:
         status = "APPROVED"
@@ -17,13 +17,7 @@ def process_payment(order_id, product, payment_success):
         event_name = "payment_failed"
         print("[PAYMENT] Pago fallido intencionalmente")
 
-    conn.execute(
-        "INSERT OR REPLACE INTO payments(id, order_id, status) VALUES (?, ?, ?)",
-        (order_id, order_id, status)
-    )
-
-    conn.commit()
-    conn.close()
+    payment_repository.save(order_id, status)
 
     event.publish(event_name, {
         "order_id": order_id,

@@ -1,21 +1,14 @@
-import sqlite3
 import json
 from event import RabbitMQEvents
+from repositories import OrderRepository
 
 event= RabbitMQEvents()
+order_repository = OrderRepository()
 
 
 def create_order(order_id, producto, payment_success):
     # Guarda el pedido en la base local del servicio Order
-    conn = sqlite3.connect("orders.db")
-
-    conn.execute(
-        "INSERT OR REPLACE INTO orders(id, product, status) VALUES (?, ?, ?)",
-        (order_id, producto, "PENDING")
-    )
-
-    conn.commit()
-    conn.close()
+    order_repository.create(order_id, producto)
 
     print("[ORDER] Pedido creado con estado PENDING")
 
@@ -34,27 +27,15 @@ def listen_payment_events():
 
     def payment_approved_callback(ch, method, properties, body):
         data = json.loads(body)
-
-        conn = sqlite3.connect("orders.db")
-        conn.execute(
-            "UPDATE orders SET status = ? WHERE id = ?",
-            ("CONFIRMED", data["order_id"])
-        )
-        conn.commit()
-        conn.close()
+        #Repository
+        order_repository.confirm(data["order_id"])
 
         print("[ORDER] Pago aprobado. Pedido CONFIRMED")
 
     def payment_failed_callback(ch, method, properties, body):
         data = json.loads(body)
-
-        conn = sqlite3.connect("orders.db")
-        conn.execute(
-            "UPDATE orders SET status = ? WHERE id = ?",
-            ("CANCELLED", data["order_id"])
-        )
-        conn.commit()
-        conn.close()
+        #Repository
+        order_repository.cancel(data["order_id"])
 
         print("[ORDER] Pago fallido. Pedido CANCELLED")
 
@@ -68,14 +49,8 @@ def listen_payment_events():
 
     def stock_failed_callback(ch, method, properties, body):
         data = json.loads(body)
-
-        conn = sqlite3.connect("orders.db")
-        conn.execute(
-            "UPDATE orders SET status = ? WHERE id = ?",
-            ("CANCELLED", data["order_id"])
-        )
-        conn.commit()
-        conn.close()
+        #Repository
+        order_repository.cancel(data["order_id"])
 
         print("[ORDER] Stock no disponible. Pedido CANCELLED")
 
