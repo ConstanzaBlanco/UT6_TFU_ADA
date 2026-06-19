@@ -1,28 +1,8 @@
 import sqlite3
-import pika
 import json
+from event import RabbitMQEvents
 
-
-def get_channel():
-    connection = pika.BlockingConnection(pika.ConnectionParameters("localhost"))
-    channel = connection.channel()
-    return connection, channel
-
-
-def publish_event(event_name, data):
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue=event_name, durable=True)
-
-    channel.basic_publish(
-        exchange="",
-        routing_key=event_name,
-        body=json.dumps(data),
-        properties=pika.BasicProperties(delivery_mode=2)
-    )
-
-    connection.close()
-
+event = RabbitMQEvents()
 
 def reserve_stock(order_id, product,payment_success):
     conn = sqlite3.connect("inventory.db")
@@ -35,7 +15,7 @@ def reserve_stock(order_id, product,payment_success):
         conn.close()
         print("[INVENTORY] No hay stock disponible")
 
-        publish_event("stock_failed", {
+        event.publish("stock_failed", {
             "order_id": order_id,
             "product": product,
             "payment_success": payment_success
@@ -56,7 +36,7 @@ def reserve_stock(order_id, product,payment_success):
 
     print(f"[INVENTORY] Stock reservado. Stock actual: {new_quantity}")
 
-    publish_event("stock_reserved", {
+    event.publish("stock_reserved", {
         "order_id": order_id,
         "product": product,
         "payment_success": payment_success
@@ -85,10 +65,6 @@ def restore_stock(order_id, product):
 
 
 def listen_events():
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue="order_created", durable=True)
-    channel.queue_declare(queue="order_cancelled", durable=True)
 
     def order_created_callback(ch, method, properties, body):
         data = json.loads(body)
@@ -100,20 +76,16 @@ def listen_events():
         print("[INVENTORY] Evento recibido: order_cancelled")
         restore_stock(data["order_id"], data["product"])
 
-    channel.basic_consume(
-        queue="order_created",
-        on_message_callback=order_created_callback,
-        auto_ack=True
+    event.listen(
+    event_names=["order_created", "order_cancelled"],
+    callbacks={
+        "order_created": order_created_callback,
+        "order_cancelled": order_cancelled_callback
+    },
+    waiting_message="[INVENTORY] Esperando eventos..."
     )
 
-    channel.basic_consume(
-        queue="order_cancelled",
-        on_message_callback=order_cancelled_callback,
-        auto_ack=True
-    )
 
-    print("[INVENTORY] Esperando eventos...")
-    channel.start_consuming()
 
 
 if __name__ == "__main__":
