@@ -1,30 +1,8 @@
 import sqlite3
-import pika
 import json
-import sys
+from event import RabbitMQEvents
 
-
-def get_channel():
-    # Conecta Python con RabbitMQ
-    connection = pika.BlockingConnection(pika.ConnectionParameters("localhost"))
-    channel = connection.channel()
-    return connection, channel
-
-
-def publish_event(event_name, data):
-    # Publica una cola en RabbitMQ que representa un evento
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue=event_name, durable=True)
-
-    channel.basic_publish(
-        exchange="",
-        routing_key=event_name,
-        body=json.dumps(data),
-        properties=pika.BasicProperties(delivery_mode=2)
-    )
-
-    connection.close()
+event= RabbitMQEvents()
 
 
 def create_order(order_id, producto, payment_success):
@@ -42,7 +20,7 @@ def create_order(order_id, producto, payment_success):
     print("[ORDER] Pedido creado con estado PENDING")
 
     # Publica evento para que Inventory Service lo procese
-    publish_event("order_created", {
+    event.publish("order_created", {
         "order_id": order_id,
         "product": producto,
         "payment_success": payment_success
@@ -53,11 +31,6 @@ def create_order(order_id, producto, payment_success):
 
 def listen_payment_events():
     # Escucha eventos del Payment Service
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue="payment_approved", durable=True)
-    channel.queue_declare(queue="payment_failed", durable=True)
-    channel.queue_declare(queue="stock_failed", durable=True)
 
     def payment_approved_callback(ch, method, properties, body):
         data = json.loads(body)
@@ -86,7 +59,7 @@ def listen_payment_events():
         print("[ORDER] Pago fallido. Pedido CANCELLED")
 
         # Compensación: avisa que el pedido fue cancelado
-        publish_event("order_cancelled", {
+        event.publish("order_cancelled", {
             "order_id": data["order_id"],
             "product": data["product"]
         })
@@ -106,26 +79,15 @@ def listen_payment_events():
 
         print("[ORDER] Stock no disponible. Pedido CANCELLED")
 
-    channel.basic_consume(
-        queue="payment_approved",
-        on_message_callback=payment_approved_callback,
-        auto_ack=True
+    event.listen(
+        event_names=["payment_approved", "payment_failed", "stock_failed"],
+        callbacks={
+            "payment_approved": payment_approved_callback,
+            "payment_failed": payment_failed_callback,
+            "stock_failed": stock_failed_callback
+        },
+        waiting_message="[ORDER] Esperando eventos de pago..."
     )
-
-    channel.basic_consume(
-        queue="payment_failed",
-        on_message_callback=payment_failed_callback,
-        auto_ack=True
-    )
-
-    channel.basic_consume(
-        queue="stock_failed",
-        on_message_callback=stock_failed_callback,
-        auto_ack=True
-    )
-
-    print("[ORDER] Esperando eventos de pago...")
-    channel.start_consuming()
 
 
 if __name__ == "__main__":

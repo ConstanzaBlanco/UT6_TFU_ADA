@@ -1,39 +1,20 @@
 import sqlite3
-import pika
 import json
+from event import RabbitMQEvents
 
 
-def get_channel():
-    connection = pika.BlockingConnection(pika.ConnectionParameters("localhost"))
-    channel = connection.channel()
-    return connection, channel
-
-
-def publish_event(event_name, data):
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue=event_name, durable=True)
-
-    channel.basic_publish(
-        exchange="",
-        routing_key=event_name,
-        body=json.dumps(data),
-        properties=pika.BasicProperties(delivery_mode=2)
-    )
-
-    connection.close()
-
+event = RabbitMQEvents()
 
 def process_payment(order_id, product, payment_success):
     conn = sqlite3.connect("payments.db")
 
     if payment_success:
         status = "APPROVED"
-        event = "payment_approved"
+        event_name = "payment_approved"
         print("[PAYMENT] Pago aprobado")
     else:
         status = "FAILED"
-        event = "payment_failed"
+        event_name = "payment_failed"
         print("[PAYMENT] Pago fallido intencionalmente")
 
     conn.execute(
@@ -44,33 +25,29 @@ def process_payment(order_id, product, payment_success):
     conn.commit()
     conn.close()
 
-    publish_event(event, {
+    event.publish(event_name, {
         "order_id": order_id,
         "product": product,
         "payment_success": payment_success,
     })
 
-    print(f"[PAYMENT] Evento enviado: {event}")
+    print(f"[PAYMENT] Evento enviado: {event_name}")
 
 
 def listen_stock_reserved():
-    connection, channel = get_channel()
-
-    channel.queue_declare(queue="stock_reserved", durable=True)
 
     def stock_reserved_callback(ch, method, properties, body):
         data = json.loads(body)
         print("[PAYMENT] Evento recibido: stock_reserved")
         process_payment(data["order_id"], data["product"], data["payment_success"])
 
-    channel.basic_consume(
-        queue="stock_reserved",
-        on_message_callback=stock_reserved_callback,
-        auto_ack=True
-    )
-
-    print("[PAYMENT] Esperando evento stock_reserved...")
-    channel.start_consuming()
+    event.listen(
+    event_names=["stock_reserved"],
+    callbacks={
+        "stock_reserved": stock_reserved_callback
+    },
+    waiting_message="[PAYMENT] Esperando evento stock_reserved..."
+)
 
 
 if __name__ == "__main__":
